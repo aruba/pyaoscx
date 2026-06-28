@@ -180,6 +180,8 @@ class API(ABC):
             "Vni": "vni",
             "Evpn": "evpn",
             "EvpnVlan": "evpn_vlan",
+            "Mirror": "mirror",
+            "MirrorEndpoint": "mirror_endpoint",
         }
         if name not in module_names:
             raise ParameterError(
