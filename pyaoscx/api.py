@@ -181,6 +181,8 @@ class API(ABC):
             "PbrActionListEntry": "pbr_action_list_entry",
             "SFlow": "sflow",
             "SFlowCollector": "sflow_collector",
+            "TrafficInsight": "traffic_insight",
+            "TrafficInsightMonitor": "traffic_insight_monitor",
             "TunnelEndpoint": "tunnel_endpoint",
             "Vni": "vni",
             "Evpn": "evpn",
