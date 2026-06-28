@@ -169,6 +169,8 @@ class API(ABC):
             "CaptivePortalProfile": "captive_portal_profile",
             "PortAccessRole": "port_access_role",
             "PortAccessVlanGroup": "port_access_vlan_group",
+            "Class": "class",
+            "ClassEntry": "class_entry",
             "AaaServerGroup": "aaa_server_group",
             "RadiusServer": "radius_server",
             "TacacsServer": "tacacs_server",
