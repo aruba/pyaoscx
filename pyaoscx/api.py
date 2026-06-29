@@ -173,6 +173,7 @@ class API(ABC):
             "StaticRoute": "static_route",
             "StaticNexthop": "static_nexthop",
             "PoEInterface": "poe_interface",
+            "Aaa": "aaa",
             "AaaServerGroupPrio": "aaa_server_group_prio",
             "AaaAccountingAttributes": "aaa_accounting_attributes",
             "AppRecognition": "app_recognition",
