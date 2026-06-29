@@ -215,6 +215,7 @@ class API(ABC):
             "Mirror": "mirror",
             "MirrorEndpoint": "mirror_endpoint",
             "SyslogRemote": "syslog_remote",
+            "User": "user",
         }
         if name not in module_names:
             raise ParameterError(
