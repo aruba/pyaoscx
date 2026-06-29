@@ -32,8 +32,10 @@ class API(ABC):
             # Resolve "latest" to the newest shipped API version.
             from pkgutil import iter_modules
             from pyaoscx import rest
+
             versions = sorted(
-                m.name for m in iter_modules(rest.__path__)
+                m.name
+                for m in iter_modules(rest.__path__)
                 if m.name.startswith("v10_")
             )
             version_name = versions[-1] if versions else "v10_09"
@@ -171,6 +173,7 @@ class API(ABC):
             "StaticRoute": "static_route",
             "StaticNexthop": "static_nexthop",
             "PoEInterface": "poe_interface",
+            "AppRecognition": "app_recognition",
             "PortAccessAuthConfiguration": "port_access_auth_configuration",
             "LLDPNeighbor": "lldp_neighbor",
             "Mac": "mac",
