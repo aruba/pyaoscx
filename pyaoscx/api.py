@@ -214,6 +214,7 @@ class API(ABC):
             "EvpnVlan": "evpn_vlan",
             "Mirror": "mirror",
             "MirrorEndpoint": "mirror_endpoint",
+            "SyslogRemote": "syslog_remote",
         }
         if name not in module_names:
             raise ParameterError(
