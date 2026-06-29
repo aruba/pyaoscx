@@ -166,6 +166,8 @@ class API(ABC):
             "Queue": "queue",
             "QueueProfile": "queue_profile",
             "QueueProfileEntry": "queue_profile_entry",
+            "NtpKey": "ntp_key",
+            "NtpAssociation": "ntp_association",
             "MacsecPolicy": "macsec_policy",
             "MkaPolicy": "mka_policy",
             "Keychain": "keychain",
