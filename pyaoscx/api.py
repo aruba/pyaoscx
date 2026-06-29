@@ -173,6 +173,7 @@ class API(ABC):
             "StaticRoute": "static_route",
             "StaticNexthop": "static_nexthop",
             "PoEInterface": "poe_interface",
+            "AaaAccountingAttributes": "aaa_accounting_attributes",
             "AppRecognition": "app_recognition",
             "PortAccessAuthConfiguration": "port_access_auth_configuration",
             "RadiusDynamicAuthorization": "radius_dynamic_authorization",
