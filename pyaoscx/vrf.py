@@ -4,9 +4,14 @@
 import json
 import logging
 import re
+from urllib.parse import quote, unquote
 
 from pyaoscx.exceptions.generic_op_error import GenericOperationError
+from pyaoscx.exceptions.parameter_error import ParameterError
 from pyaoscx.exceptions.response_error import ResponseError
+from pyaoscx.exceptions.unsupported_capability_error import (
+    UnsupportedCapabilityError,
+)
 from pyaoscx.exceptions.verification_error import VerificationError
 
 from pyaoscx.utils import util as utils
@@ -702,6 +707,101 @@ class Vrf(PyaoscxModule):
             self.dns_host_v6_address_mapping = {}
 
         return self.apply()
+
+    def get_source_interfaces(self):
+        """
+        Get the source interfaces configured within the VRF.
+
+        :return: Dictionary with the protocol as key (for example "all",
+            "all_ipv6", "ntp", "syslog_ipv6") and the interface name as value.
+        """
+        return {
+            protocol: self.__source_interface_name(reference)
+            for protocol, reference in (
+                getattr(self, "source_interface", None) or {}
+            ).items()
+        }
+
+    def merge_source_interfaces(self, source_interfaces):
+        """
+        Compute the source interfaces the VRF would have after applying
+            source_interfaces, without sending anything to the switch.
+
+        :param source_interfaces: Dictionary with the protocol as key and the
+            name of the interface to use as source as value. A protocol that
+            is not in the dictionary is left unchanged and a value of None
+            removes the source interface of that protocol (CLI
+            "no ip source-interface <protocol>").
+        :return: Dictionary with the protocol as key and the URI of the
+            interface as value, as expected by the switch.
+        """
+        if not isinstance(source_interfaces, dict):
+            raise ParameterError(
+                "source_interfaces must be a dictionary of protocols and "
+                "interface names"
+            )
+        merged = dict(getattr(self, "source_interface", None) or {})
+        for protocol, interface in source_interfaces.items():
+            if not protocol or not isinstance(protocol, str):
+                raise ParameterError(
+                    "Invalid source interface protocol: {0!r}".format(protocol)
+                )
+            if interface is None:
+                merged.pop(protocol, None)
+            elif not interface or not isinstance(interface, str):
+                raise ParameterError(
+                    "Invalid interface for the protocol {0}: {1!r}".format(
+                        protocol, interface
+                    )
+                )
+            elif interface.startswith(self.session.resource_prefix):
+                merged[protocol] = interface
+            else:
+                merged[protocol] = "{0}system/interfaces/{1}".format(
+                    self.session.resource_prefix, quote(interface, safe="")
+                )
+        return merged
+
+    def set_source_interfaces(self, source_interfaces):
+        """
+        Set the source interfaces used by the protocols within the VRF (CLI
+            "ip source-interface <protocol> interface <name> [vrf <vrf>]").
+
+        :param source_interfaces: Dictionary with the protocol as key and the
+            name of the interface to use as source as value. Protocols that
+            are not in the dictionary are left unchanged and a value of None
+            removes the source interface of that protocol.
+        :return modified: Returns True if the switch was modified.
+        """
+        logging.info("Setting source interfaces of %s", self)
+
+        merged = self.merge_source_interfaces(source_interfaces)
+        # A firmware that does not know the attribute does not return it and
+        # PUT would silently ignore it.
+        if self.materialized and "source_interface" not in self.config_attrs:
+            raise UnsupportedCapabilityError(
+                "Source interfaces of the VRF {0} are not supported by this "
+                "switch firmware".format(self.name)
+            )
+        if self.materialized and merged == (
+            getattr(self, "source_interface", None) or {}
+        ):
+            return False
+
+        self.source_interface = merged
+        if "source_interface" not in self.config_attrs:
+            self.config_attrs.append("source_interface")
+        return self.apply()
+
+    @staticmethod
+    def __source_interface_name(reference):
+        """
+        Get the interface name of a reference returned by the switch.
+
+        :param reference: URI of the interface, or its name.
+        :return: Interface name.
+        """
+        return unquote(reference.rstrip("/").rsplit("/", 1)[-1])
 
     def update_ospf_routers(self, router):
         """

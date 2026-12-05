@@ -1,3 +1,20 @@
+# Unreleased
+
+## Notable Changes
+
+* Added `Vrf.get_source_interfaces()`, `Vrf.set_source_interfaces()` and
+  `Vrf.merge_source_interfaces()` to manage the interface used as source of
+  the packets sent by each protocol (CLI
+  `ip source-interface <protocol> interface <name> [vrf <vrf>]`, or
+  `ipv6 source-interface ...` for the `_ipv6` protocols,
+  `source_interface` attribute of `/system/vrfs/{name}`). The protocols are
+  the keys of the attribute (`all`, `all_ipv6`, `ntp`, `syslog`, ...) and
+  protocols that are not given are left unchanged. A value of `None` removes
+  the source interface of a protocol. The switch expects the interface as a
+  URI, which the SDK builds from the interface name.
+  `UnsupportedCapabilityError` is raised on a firmware that does not return
+  the attribute, as PUT would silently ignore it.
+
 # 2.6.0
 
 ## Notable Changes
