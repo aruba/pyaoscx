@@ -8,6 +8,7 @@ import json
 from urllib.parse import quote_plus
 
 from pyaoscx.exceptions.generic_op_error import GenericOperationError
+from pyaoscx.exceptions.parameter_error import ParameterError
 from pyaoscx.exceptions.response_error import ResponseError
 from pyaoscx.exceptions.verification_error import VerificationError
 
@@ -394,6 +395,141 @@ class Device(PyaoscxFactory, metaclass=Singleton):
             modified = True
 
         return modified
+
+    def set_virtual_mac(self, virtual_mac):
+        """
+        Perform a PUT request to set or remove the global virtual MAC of the
+            device (virtual-mac command). EVPN advertises it as the router
+            MAC of the symmetric IRB routes.
+
+        :param virtual_mac: MAC address in the xx:xx:xx:xx:xx:xx format, or
+            None to remove the global virtual MAC.
+        :return modified: Returns True if the virtual MAC was modified.
+        """
+        logging.info("Setting the global virtual MAC")
+
+        if virtual_mac is not None:
+            virtual_mac = virtual_mac.lower()
+
+        return self._set_system_attribute(
+            "virtual_mac",
+            virtual_mac,
+            "SET VIRTUAL MAC",
+            normalize=lambda mac: mac.lower() if mac is not None else None,
+        )
+
+    @PyaoscxModule.connected
+    def get_hostname(self):
+        """
+        Perform a GET request to read the hostname configured on the device
+            (CLI 'hostname <name>').
+
+        :return: The configured hostname, or None when none is configured.
+            The switch then uses the hostname learnt by DHCP on the
+            management interface, or its default name.
+        """
+        uri = "{0}?attributes=hostname".format(Device.base_uri)
+        try:
+            response = self.session.request("GET", uri)
+        except Exception as e:
+            raise ResponseError("GET", e)
+
+        if not utils._response_ok(response, "GET"):
+            raise GenericOperationError(response.text, response.status_code)
+
+        return json.loads(response.text).get("hostname")
+
+    def set_hostname(self, hostname):
+        """
+        Perform a PUT request to set or remove the hostname of the device
+            (CLI 'hostname <name>' and 'no hostname').
+
+        :param hostname: Hostname, or None to remove the configured hostname.
+            The switch REST API accepts 1 to 32 characters, the first and
+            last ones alphanumeric, and answers HTTP 400 otherwise.
+        :return modified: Returns True if the hostname was modified.
+        """
+        logging.info("Setting the hostname")
+
+        if hostname is not None and (
+            not isinstance(hostname, str) or not hostname
+        ):
+            raise ParameterError(
+                "Invalid hostname {0}, expected a non-empty string or "
+                "None".format(repr(hostname))
+            )
+
+        return self._set_system_attribute("hostname", hostname, "SET HOSTNAME")
+
+    def set_gbp_enable(self, enable):
+        """
+        Perform a PUT request to enable or disable Group Based Policy
+            enforcement on the device (gbp enable command).
+
+        :param enable: True to enable GBP enforcement, False to disable it.
+        :return modified: Returns True if the GBP state was modified.
+        """
+        logging.info("Setting the GBP enforcement state")
+
+        return self._set_system_attribute(
+            "GBP_enable",
+            bool(enable),
+            "SET GBP ENABLE",
+            normalize=bool,
+        )
+
+    def _set_system_attribute(self, name, value, operation, normalize=None):
+        """
+        Read the writable configuration of /system and PUT it back with one
+            attribute set to a new value, only when that value differs.
+
+        :param name: Name of the /system attribute.
+        :param value: New value, or None to remove the attribute.
+        :param operation: Operation name reported on a failed PUT.
+        :param normalize: Optional callable applied to the current value
+            before comparing it with the new one.
+        :return modified: Returns True if a PUT request was made.
+        """
+        payload = {
+            "depth": self.session.api.default_depth,
+            "selector": self.session.api.default_selector,
+        }
+        try:
+            response = self.session.request(
+                "GET", Device.base_uri, params=payload
+            )
+        except Exception as e:
+            raise ResponseError("GET", e)
+
+        if not utils._response_ok(response, "GET"):
+            raise GenericOperationError(response.text, response.status_code)
+
+        config_data = json.loads(response.text)
+
+        current = config_data.get(name)
+        if normalize is not None:
+            current = normalize(current)
+        if current == value:
+            return False
+
+        if value is None:
+            config_data.pop(name, None)
+        else:
+            config_data[name] = value
+
+        try:
+            response = self.session.request(
+                "PUT", Device.base_uri, data=json.dumps(config_data)
+            )
+        except Exception as e:
+            raise ResponseError("PUT", e)
+
+        if not utils._response_ok(response, "PUT"):
+            raise GenericOperationError(
+                response.text, response.status_code, operation
+            )
+
+        return True
 
     def boot_firmware(self, partition_name="primary"):
         """
