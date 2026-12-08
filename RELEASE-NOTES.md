@@ -1,3 +1,21 @@
+# Unreleased
+
+## Notable Changes
+
+* Added the `User` class (`pyaoscx/user.py`) to create, update and delete
+  local users (CLI `user <name> group <group> password ...` and `user <name>
+  authorized-key <key>`, `/system/users/{name}`), registered as `User` in
+  `API.get_module_class()`. `user_group` holds the group name (the switch
+  assumes `operators` when it is omitted) and cannot be changed once the user
+  exists: `ParameterError` is raised, as the CLI refuses it too.
+  `User.set_authorized_keys()` replaces the SSH public keys, ignoring their
+  order. Updates send the whole writable configuration with a PUT, as a PUT
+  without the password leaves the user with an empty password; the switch
+  only returns the password ciphertext, so a plaintext password is sent again
+  on each update while the ciphertext from `show running-config` is
+  idempotent. Built-in users such as `admin` can be updated but not deleted
+  (`ParameterError`).
+
 # 2.6.0
 
 ## Notable Changes

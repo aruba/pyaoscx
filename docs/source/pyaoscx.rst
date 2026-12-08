@@ -41,6 +41,7 @@ Submodules
    pyaoscx.static_nexthop
    pyaoscx.static_route
    pyaoscx.tunnel_endpoint
+   pyaoscx.user
    pyaoscx.vlan
    pyaoscx.vni
    pyaoscx.vrf
