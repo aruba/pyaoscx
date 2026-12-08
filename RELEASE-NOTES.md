@@ -2,6 +2,13 @@
 
 ## Notable Changes
 
+* Added `Device.get_hostname()` and `Device.set_hostname()` to read, set and
+  remove the hostname of the switch (CLI `hostname <name>` and
+  `no hostname`, `hostname` attribute of `/system`). `None` removes the
+  configured hostname; the switch then uses the hostname learnt by DHCP on
+  the management interface, or its default name. The switch REST API
+  accepts 1 to 32 characters (the CLI help announces 63), the first and last
+  ones alphanumeric, and answers HTTP 400 otherwise.
 * Added `Device.set_virtual_mac()` to set or remove the global virtual MAC
   (CLI `virtual-mac`), advertised by EVPN as the router MAC of the symmetric
   IRB routes (`virtual_mac` attribute of `PUT /system`).

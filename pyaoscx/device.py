@@ -8,6 +8,7 @@ import json
 from urllib.parse import quote_plus
 
 from pyaoscx.exceptions.generic_op_error import GenericOperationError
+from pyaoscx.exceptions.parameter_error import ParameterError
 from pyaoscx.exceptions.response_error import ResponseError
 from pyaoscx.exceptions.verification_error import VerificationError
 
@@ -416,6 +417,49 @@ class Device(PyaoscxFactory, metaclass=Singleton):
             "SET VIRTUAL MAC",
             normalize=lambda mac: mac.lower() if mac is not None else None,
         )
+
+    @PyaoscxModule.connected
+    def get_hostname(self):
+        """
+        Perform a GET request to read the hostname configured on the device
+            (CLI 'hostname <name>').
+
+        :return: The configured hostname, or None when none is configured.
+            The switch then uses the hostname learnt by DHCP on the
+            management interface, or its default name.
+        """
+        uri = "{0}?attributes=hostname".format(Device.base_uri)
+        try:
+            response = self.session.request("GET", uri)
+        except Exception as e:
+            raise ResponseError("GET", e)
+
+        if not utils._response_ok(response, "GET"):
+            raise GenericOperationError(response.text, response.status_code)
+
+        return json.loads(response.text).get("hostname")
+
+    def set_hostname(self, hostname):
+        """
+        Perform a PUT request to set or remove the hostname of the device
+            (CLI 'hostname <name>' and 'no hostname').
+
+        :param hostname: Hostname, or None to remove the configured hostname.
+            The switch REST API accepts 1 to 32 characters, the first and
+            last ones alphanumeric, and answers HTTP 400 otherwise.
+        :return modified: Returns True if the hostname was modified.
+        """
+        logging.info("Setting the hostname")
+
+        if hostname is not None and (
+            not isinstance(hostname, str) or not hostname
+        ):
+            raise ParameterError(
+                "Invalid hostname {0}, expected a non-empty string or "
+                "None".format(repr(hostname))
+            )
+
+        return self._set_system_attribute("hostname", hostname, "SET HOSTNAME")
 
     def set_gbp_enable(self, enable):
         """
