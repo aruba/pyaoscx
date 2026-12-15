@@ -233,6 +233,7 @@ class API(ABC):
             "SnmpTrap": "snmp_trap",
             "TunnelEndpoint": "tunnel_endpoint",
             "Vni": "vni",
+            "EvpnVlanAwareBundle": "evpn_vlan_aware_bundle",
             "Evpn": "evpn",
             "EvpnVlan": "evpn_vlan",
             "Mirror": "mirror",
