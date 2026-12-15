@@ -176,6 +176,8 @@ class API(ABC):
             "BgpAspathFilterEntry": "bgp_aspath_filter_entry",
             "PbrActionList": "pbr_action_list",
             "PbrActionListEntry": "pbr_action_list_entry",
+            "SFlow": "sflow",
+            "SFlowCollector": "sflow_collector",
             "TunnelEndpoint": "tunnel_endpoint",
             "Vni": "vni",
             "Evpn": "evpn",
