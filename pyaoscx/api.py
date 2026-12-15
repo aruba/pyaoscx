@@ -169,6 +169,8 @@ class API(ABC):
             "PrefixListEntry": "prefix_list_entry",
             "RouteMap": "route_map",
             "RouteMapEntry": "route_map_entry",
+            "BgpAspathFilter": "bgp_aspath_filter",
+            "BgpAspathFilterEntry": "bgp_aspath_filter_entry",
             "TunnelEndpoint": "tunnel_endpoint",
             "Vni": "vni",
         }
