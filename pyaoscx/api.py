@@ -173,6 +173,8 @@ class API(ABC):
             "RouteMapEntry": "route_map_entry",
             "BgpAspathFilter": "bgp_aspath_filter",
             "BgpAspathFilterEntry": "bgp_aspath_filter_entry",
+            "PbrActionList": "pbr_action_list",
+            "PbrActionListEntry": "pbr_action_list_entry",
             "TunnelEndpoint": "tunnel_endpoint",
             "Vni": "vni",
         }
