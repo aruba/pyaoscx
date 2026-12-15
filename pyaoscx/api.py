@@ -235,6 +235,8 @@ class API(ABC):
             "SnmpTrap": "snmp_trap",
             "TunnelEndpoint": "tunnel_endpoint",
             "Vni": "vni",
+            "ClientProbeProfile": "client_probe_profile",
+            "ClientProbeProfileEntry": "client_probe_profile_entry",
             "EvpnVlanAwareBundle": "evpn_vlan_aware_bundle",
             "Evpn": "evpn",
             "EvpnVlan": "evpn_vlan",
