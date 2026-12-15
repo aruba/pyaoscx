@@ -181,6 +181,8 @@ class API(ABC):
             "IpfixFlowRecord": "ipfix_flow_record",
             "IpfixFlowExporter": "ipfix_flow_exporter",
             "IpfixFlowMonitor": "ipfix_flow_monitor",
+            "TrafficInsight": "traffic_insight",
+            "TrafficInsightMonitor": "traffic_insight_monitor",
             "TunnelEndpoint": "tunnel_endpoint",
             "Vni": "vni",
             "Evpn": "evpn",
