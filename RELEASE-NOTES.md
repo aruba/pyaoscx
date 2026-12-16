@@ -2,6 +2,20 @@
 
 ## Notable Changes
 
+* Added the `Class` (`pyaoscx.traffic_class`) and `ClassEntry`
+  (`pyaoscx.class_entry`) classes to manage traffic classes and their entries
+  (CLI `class ip|ipv6|mac|gbp-ip|gbp-ipv6|gbp-mac|abp-ip|abp-ipv6`,
+  `system/classes/{name},{type}`), required by the `aoscx_class` module.
+* Added the `PortAccessRole` class to manage local port access roles (CLI
+  `port-access role <name>`, `system/port_access_roles`), required by the
+  `aoscx_port_access_role` module.
+* Added `Device.set_virtual_mac()` to set or remove the global virtual MAC
+  (CLI `virtual-mac`), advertised by EVPN as the router MAC of the symmetric
+  IRB routes (`virtual_mac` attribute of `PUT /system`).
+* Added `Device.set_gbp_enable()` to enable or disable Group Based Policy
+  enforcement (CLI `gbp enable`, `GBP_enable` attribute of `PUT /system`).
+* Added the `GbpRole` class to create, update or delete Group Based Policy
+  roles (CLI `gbp role <name> <id>`, `system/gbp_role_name_id_maps`).
 * Added `Configuration.upload_switch_config_cli_from_local()` and the
   `config_cli` / `operation` parameters of
   `Configuration.upload_switch_config()` to upload a local configuration in
@@ -48,6 +62,25 @@
   switch with compound keys (`"ipv4-unicast,in"`) that it rejects on PUT.
   They are now converted to nested dictionaries when read (new
   `utils.nest_compound_keys()` helper).
+* Added the `PortAccessAuthConfiguration` class to manage the per interface
+  port access authentication settings (CLI `aaa authentication port-access
+  dot1x authenticator | mac-auth` of an interface,
+  `system/interfaces/{name}/port_access_auth_configurations/{method}`),
+  required by the `aoscx_port_access_auth` module.
+* Added `update_cfg_version()` to `Class` and to the port access policies
+  (`PortAccessGbp`, `PortAccessAbp`, `PortAccessPolicy`): the switch only
+  applies the entries of a traffic class or policy when its `cfg_version`
+  changes (until then the running-config reports the user configuration as
+  "currently being processed").
+* Fixed `Aaa.update()` and `RadiusDynamicAuthorization.update()`: they sent a
+  PUT of `/system` holding only their attribute, which reset every other
+  system attribute (virtual MAC, NTP, GBP, ...) to its default value. They
+  now send back the whole writable system configuration, like
+  `Device.set_virtual_mac()`, through the new `utils.set_system_attribute()`
+  helper.
+* `RadiusServer.update()` now sends a PATCH with only the modified attributes
+  instead of a PUT: the switch rejects the encrypted ClearPass password when
+  it is sent back, while a PUT without it erases the ClearPass settings.
 * `BgpRouter.networks_route_maps` and `BgpNeighbor.ORF_prefix_list` are also
   converted from compound keys to nested dictionaries, so that BGP routers
   and neighbors using them can be updated.
