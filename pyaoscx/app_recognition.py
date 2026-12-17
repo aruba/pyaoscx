@@ -72,7 +72,7 @@ class AppRecognition(PyaoscxModule):
     @PyaoscxModule.connected
     def apply(self):
         """
-        Apply the configured values with a PUT.
+        Apply the configured values with a PATCH.
         """
         modified = self.update()
         self.__modified = modified
@@ -81,7 +81,7 @@ class AppRecognition(PyaoscxModule):
     @PyaoscxModule.connected
     def update(self):
         """
-        Perform a PUT call to apply changes to the global settings.
+        Perform a PATCH call to apply changes to the global settings.
         """
         data = utils.get_attrs(self, self.config_attrs)
 
@@ -90,12 +90,12 @@ class AppRecognition(PyaoscxModule):
 
         try:
             response = self.session.request(
-                "PUT", self.path, data=json.dumps(data)
+                "PATCH", self.path, data=json.dumps(data)
             )
         except Exception as e:
-            raise ResponseError("PUT", e)
+            raise ResponseError("PATCH", e)
 
-        if not utils._response_ok(response, "PUT"):
+        if not utils._response_ok(response, "PATCH"):
             raise GenericOperationError(response.text, response.status_code)
 
         logging.info("SUCCESS: Updating %s", self)
@@ -103,8 +103,29 @@ class AppRecognition(PyaoscxModule):
         self.__modified = True
         return True
 
+    @PyaoscxModule.connected
     def create(self):
-        return self.update()
+        """
+        Perform a POST call to create the global settings, which do not exist
+            on the switch until first configured.
+        """
+        data = utils.get_attrs(self, self.config_attrs)
+
+        try:
+            response = self.session.request(
+                "POST", self.base_uri, data=json.dumps(data)
+            )
+        except Exception as e:
+            raise ResponseError("POST", e)
+
+        if not utils._response_ok(response, "POST"):
+            raise GenericOperationError(response.text, response.status_code)
+
+        logging.info("SUCCESS: Creating %s", self)
+        self._original_attributes = data
+        self.materialized = True
+        self.__modified = True
+        return True
 
     def delete(self):
         pass
