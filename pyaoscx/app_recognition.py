@@ -37,6 +37,9 @@ class AppRecognition(PyaoscxModule):
     def get(self, depth=None, selector=None):
         """
         Perform a GET call to retrieve the global app recognition settings.
+
+        :return: True if the resource exists, False if the switch has not
+            created it yet.
         """
         logging.info("Retrieving %s from switch", self)
 
@@ -56,6 +59,12 @@ class AppRecognition(PyaoscxModule):
         except Exception as e:
             raise ResponseError("GET", e)
 
+        if response.status_code == 404:
+            # The switch only creates system/app_recognition on the first
+            # POST; until then GET answers 404.
+            self.materialized = False
+            return False
+
         if not utils._response_ok(response, "GET"):
             raise GenericOperationError(response.text, response.status_code)
 
@@ -72,9 +81,13 @@ class AppRecognition(PyaoscxModule):
     @PyaoscxModule.connected
     def apply(self):
         """
-        Apply the configured values with a PATCH.
+        Apply the configured values with a PATCH, or with a POST when the
+            resource does not exist on the switch yet.
         """
-        modified = self.update()
+        if self.materialized:
+            modified = self.update()
+        else:
+            modified = self.create()
         self.__modified = modified
         return modified
 
