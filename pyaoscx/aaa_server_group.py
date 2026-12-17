@@ -136,9 +136,9 @@ class AaaServerGroup(PyaoscxModule):
     @PyaoscxModule.connected
     def update(self):
         """
-        Perform a PUT call to apply changes to an existing AAA Server Group.
+        Perform a PATCH call to apply changes to an existing AAA Server Group.
 
-        :return: True if Object was modified and a PUT request was made.
+        :return: True if Object was modified and a PATCH request was made.
         """
         group_data = utils.get_attrs(self, self.config_attrs)
 
@@ -148,11 +148,13 @@ class AaaServerGroup(PyaoscxModule):
         post_data = json.dumps(group_data)
 
         try:
-            response = self.session.request("PUT", self.path, data=post_data)
+            response = self.session.request(
+                "PATCH", self.path, data=post_data
+            )
         except Exception as e:
-            raise ResponseError("PUT", e)
+            raise ResponseError("PATCH", e)
 
-        if not utils._response_ok(response, "PUT"):
+        if not utils._response_ok(response, "PATCH"):
             raise GenericOperationError(response.text, response.status_code)
 
         logging.info("SUCCESS: Updating %s", self)

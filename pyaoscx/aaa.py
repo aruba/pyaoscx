@@ -67,7 +67,7 @@ class Aaa(PyaoscxModule):
     @PyaoscxModule.connected
     def apply(self):
         """
-        Apply the configured values to the system resource.
+        Apply the configured values with a PATCH to the system resource.
         """
         modified = self.update()
         self.__modified = modified
@@ -76,20 +76,22 @@ class Aaa(PyaoscxModule):
     @PyaoscxModule.connected
     def update(self):
         """
-        Apply changes to the global AAA settings. The whole writable
-            configuration of the system resource is sent back with a PUT (see
-            utils.set_system_attribute()): a PUT of this attribute alone would
-            reset every other system attribute, and a PATCH cannot remove one
-            of its keys.
+        Perform a PATCH call to apply changes to the global AAA settings.
         """
         data = {self._attr: self.aaa}
 
         if data == self._original_attributes:
             return False
 
-        utils.set_system_attribute(
-            self.session, self._attr, getattr(self, self._attr), "UPDATE AAA"
-        )
+        try:
+            response = self.session.request(
+                "PATCH", self.path, data=json.dumps(data)
+            )
+        except Exception as e:
+            raise ResponseError("PATCH", e)
+
+        if not utils._response_ok(response, "PATCH"):
+            raise GenericOperationError(response.text, response.status_code)
 
         logging.info("SUCCESS: Updating %s", self)
         self._original_attributes = {self._attr: dict(self.aaa)}
@@ -116,9 +118,7 @@ class Aaa(PyaoscxModule):
     @PyaoscxModule.deprecated
     def get_uri(self):
         if self._uri is None:
-            self._uri = "{0}{1}".format(
-                self.session.resource_prefix, self.path
-            )
+            self._uri = "{0}{1}".format(self.session.resource_prefix, self.path)
         return self._uri
 
     @PyaoscxModule.deprecated

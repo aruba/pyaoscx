@@ -107,7 +107,7 @@ class AaaServerGroupPrio(PyaoscxModule):
     @PyaoscxModule.connected
     def apply(self):
         """
-        Apply the configured values with a PUT. The entry already exists on
+        Apply the configured values with a PATCH. The entry already exists on
             the switch, so this only ever performs an update.
         """
         modified = self.update()
@@ -117,7 +117,7 @@ class AaaServerGroupPrio(PyaoscxModule):
     @PyaoscxModule.connected
     def update(self):
         """
-        Perform a PUT call to apply changes to an existing entry.
+        Perform a PATCH call to apply changes to an existing entry.
         """
         entry_data = utils.get_attrs(self, self.config_attrs)
 
@@ -126,12 +126,12 @@ class AaaServerGroupPrio(PyaoscxModule):
 
         try:
             response = self.session.request(
-                "PUT", self.path, data=json.dumps(entry_data)
+                "PATCH", self.path, data=json.dumps(entry_data)
             )
         except Exception as e:
-            raise ResponseError("PUT", e)
+            raise ResponseError("PATCH", e)
 
-        if not utils._response_ok(response, "PUT"):
+        if not utils._response_ok(response, "PATCH"):
             raise GenericOperationError(response.text, response.status_code)
 
         logging.info("SUCCESS: Updating %s", self)
