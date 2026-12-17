@@ -298,9 +298,18 @@ class Configuration:
             checkpoint needs to be created or copied.
         :param destination_config: Name of the destination configuration or
             name of checkpoint.
-        :return: True if success.
+        :return: True if a checkpoint was created or its content changed,
+            False if the destination already held the same configuration.
         """
         success = False
+
+        # The stored checkpoint is not byte-identical to the running
+        # configuration it was copied from (the switch adds default entries),
+        # so compare the destination before and after the copy instead.
+        try:
+            before = self.get_full_config(destination_config)
+        except GenericOperationError:
+            before = None
 
         source_url = "{0}fullconfigs/{1}".format(
             self.session.resource_prefix, source_config
@@ -316,9 +325,21 @@ class Configuration:
             raise ResponseError("PUT", e)
 
         if not utils._response_ok(response, "PUT"):
+            # The switch refuses to store a configuration identical to an
+            # existing checkpoint; that is not a failure.
+            if "duplicate checkpoint" in response.text:
+                logging.info(
+                    "Configuration already stored in a checkpoint, "
+                    "skipping %s",
+                    destination_config,
+                )
+                return False
             raise GenericOperationError(response.text, response.status_code)
 
         success = True
+
+        if before is not None:
+            success = self.get_full_config(destination_config) != before
 
         # Return result
         return success
