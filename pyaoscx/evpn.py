@@ -88,12 +88,12 @@ class Evpn(PyaoscxModule):
     @PyaoscxModule.connected
     def update(self):
         """
-        Perform a PUT call to apply changes to the EVPN configuration.
+        Perform a PATCH call to apply changes to the EVPN configuration.
 
-        :return: True if Object was modified and a PUT request was made.
+        :return: True if Object was modified and a PATCH request was made.
         """
-        put_data = utils.get_attrs(self, self.config_attrs)
-        self.__modified = self._put_data(put_data)
+        patch_data = utils.get_attrs(self, self.config_attrs)
+        self.__modified = self._patch_data(patch_data)
         return self.__modified
 
     @PyaoscxModule.connected
