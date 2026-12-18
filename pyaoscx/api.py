@@ -145,9 +145,6 @@ class API(ABC):
         :param name: Name of the module's class to be imported.
         """
         module_names = {
-            "Interface": "rest.v{0}.interface".format(
-                self.version.replace(".", "_")
-            ),
             "Aaa": "aaa",
             "AaaAccountingAttributes": "aaa_accounting_attributes",
             "AaaServerGroup": "aaa_server_group",
@@ -173,14 +170,18 @@ class API(ABC):
             "Evpn": "evpn",
             "EvpnVlan": "evpn_vlan",
             "EvpnVlanAwareBundle": "evpn_vlan_aware_bundle",
+            "GbpRole": "gbp_role",
+            "Interface": "rest.v{}.interface".format(
+                self.version.replace(".", "_")
+            ),
             "IpfixFlowExporter": "ipfix_flow_exporter",
             "IpfixFlowMonitor": "ipfix_flow_monitor",
             "IpfixFlowRecord": "ipfix_flow_record",
+            "Ipv6": "ipv6",
+            "Ipv6DestinationGuardPolicy": "ipv6_destination_guard_policy",
             "IpslaResponder": "ipsla_responder",
             "IpslaSource": "ipsla_source",
             "IpslaTrackObject": "ipsla_track_object",
-            "Ipv6": "ipv6",
-            "Ipv6DestinationGuardPolicy": "ipv6_destination_guard_policy",
             "Keychain": "keychain",
             "KeychainKey": "keychain_key",
             "LLDPNeighbor": "lldp_neighbor",
@@ -210,15 +211,6 @@ class API(ABC):
             "PortAccessVlanGroup": "port_access_vlan_group",
             "PrefixList": "prefix_list",
             "PrefixListEntry": "prefix_list_entry",
-            "RadiusDynamicAuthorization": "radius_dynamic_authorization",
-            "RadiusDynamicAuthorizationClient": (
-                "radius_dynamic_authorization_client"
-            ),
-            "Aaa": "aaa",
-            "PortAccessAuthConfiguration": "port_access_auth_configuration",
-            "LLDPNeighbor": "lldp_neighbor",
-            "Mac": "mac",
-            "StaticMac": "static_mac",
             "Qos": "qos",
             "QosCos": "qos_cos",
             "QosDscp": "qos_dscp",
@@ -227,7 +219,9 @@ class API(ABC):
             "QueueProfileEntry": "queue_profile_entry",
             "RadiusConfigAttribute": "radius_config_attribute",
             "RadiusDynamicAuthorization": "radius_dynamic_authorization",
-            "RadiusDynamicAuthorizationClient": "radius_dynamic_authorization_client",
+            "RadiusDynamicAuthorizationClient": (
+                "radius_dynamic_authorization_client"
+            ),
             "RadiusDynauthProxyClientGroup": "radius_dynauth_proxy_client_group",
             "RadiusDynauthProxyProfile": "radius_dynauth_proxy_profile",
             "RadiusDynauthProxyServer": "radius_dynauth_proxy_server",
@@ -252,18 +246,6 @@ class API(ABC):
             "TacacsServer": "tacacs_server",
             "TrafficInsight": "traffic_insight",
             "TrafficInsightMonitor": "traffic_insight_monitor",
-            "CaptivePortalProfile": "captive_portal_profile",
-            "PortAccessRole": "port_access_role",
-            "PortAccessVlanGroup": "port_access_vlan_group",
-            "Class": "traffic_class",
-            "ClassEntry": "class_entry",
-            "PortAccessGbp": "port_access_gbp",
-            "PortAccessAbp": "port_access_abp",
-            "PortAccessPolicy": "port_access_policy",
-            "GbpRole": "gbp_role",
-            "AaaServerGroup": "aaa_server_group",
-            "RadiusServer": "radius_server",
-            "TacacsServer": "tacacs_server",
             "TunnelEndpoint": "tunnel_endpoint",
             "UdpBcastForwarderServer": "udp_bcast_forwarder_server",
             "User": "user",
