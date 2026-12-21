@@ -67,7 +67,27 @@ In order to run the workflow scripts, please complete the steps below:
 4. Now you can run different workflows from pyaoscx/workflows (e.g. `print_system_info.py`)
 5. Keep in mind that the workflows perform high-level configuration processes; they are highly dependent on the configuration already on the switch prior to running the workflows. For this reason, the comment at the top of each workflow script describes any necessary preconditions.
 
+### TLS certificate validation
+TLS certificate validation is enabled by default: the certificate presented by the switch must be valid for the address used to connect and signed by a CA trusted by the system. The `verify` parameter of `Session` follows the semantics of the `requests` library:
+
+```python
+from pyaoscx.session import Session
+
+# Default: validate against the system's trusted CAs
+s = Session("172.25.0.2", "10.04")
+
+# Validate against a private CA bundle
+s = Session("172.25.0.2", "10.04", verify="/path/to/ca-bundle.pem")
+
+# Disable validation. This is insecure (credentials are exposed to
+# man-in-the-middle attacks) and must be explicitly requested
+s = Session("172.25.0.2", "10.04", verify=False)
+```
+
+When using `Session.from_session()`, the setting is taken from the `verify` attribute of the `requests` session provided. The legacy `Session.login()` class method also accepts a `verify` parameter.
+
 ## Troubleshooting Issues
-1. If you encounter module import errors, make sure that the package has been installed correctly.
+1. If the login fails with a TLS verification error, the certificate of the switch is not trusted by the system (e.g. the factory default self-signed certificate). Install a certificate signed by a trusted CA on the switch, or see the *TLS certificate validation* section above.
+2. If you encounter module import errors, make sure that the package has been installed correctly.
 
 Additionally, please read the RELEASE-NOTES.md file for the current release information and known issues.
