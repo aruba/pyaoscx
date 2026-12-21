@@ -5,9 +5,15 @@ import base64
 import json
 import logging
 
-from urllib.parse import quote_plus
+from concurrent.futures import ThreadPoolExecutor
+from urllib.parse import quote, quote_plus, unquote
 
-from pyaoscx.exceptions.config_upload_error import ConfigUploadError
+from pyaoscx.exceptions.checkpoint_name_conflict_error import (
+    CheckpointNameConflictError,
+)
+from pyaoscx.exceptions.duplicate_checkpoint_error import (
+    DuplicateCheckpointError,
+)
 from pyaoscx.exceptions.generic_op_error import GenericOperationError
 from pyaoscx.exceptions.response_error import ResponseError
 from pyaoscx.exceptions.verification_error import VerificationError
@@ -113,7 +119,6 @@ class Configuration:
             modified = False
 
         else:
-
             put_data = json.dumps(system_data)
 
             try:
@@ -289,7 +294,9 @@ class Configuration:
         # Return result
         return success
 
-    def create_checkpoint(self, source_config, destination_config):
+    def create_checkpoint(
+        self, source_config, destination_config, find_identical=False
+    ):
         """
         Perform a PUT request to create a new checkpoint or copy an existing
               checkpoint to AOS-CX switch config.
@@ -298,6 +305,10 @@ class Configuration:
             checkpoint needs to be created or copied.
         :param destination_config: Name of the destination configuration or
             name of checkpoint.
+        :param find_identical: When the switch rejects the checkpoint because
+            an identical one already exists, search the stored checkpoints for
+            it so DuplicateCheckpointError.identical_checkpoint is set. This
+            reads every stored checkpoint and can take many seconds.
         :return: True if a checkpoint was created or its content changed,
             False if the destination already held the same configuration.
         """
@@ -325,15 +336,13 @@ class Configuration:
             raise ResponseError("PUT", e)
 
         if not utils._response_ok(response, "PUT"):
-            # The switch refuses to store a configuration identical to an
-            # existing checkpoint; that is not a failure.
-            if "duplicate checkpoint" in response.text:
-                logging.info(
-                    "Configuration already stored in a checkpoint, "
-                    "skipping %s",
-                    destination_config,
+            if (
+                response.status_code == 400
+                and self._CHECKPOINT_REJECTED_MSG in response.text
+            ):
+                raise self._checkpoint_rejection(
+                    source_config, destination_config, response, find_identical
                 )
-                return False
             raise GenericOperationError(response.text, response.status_code)
 
         success = True
@@ -343,6 +352,154 @@ class Configuration:
 
         # Return result
         return success
+
+    # Text of the switch error that merges a name clash with duplicate content
+    _CHECKPOINT_REJECTED_MSG = "or it is a duplicate checkpoint"
+
+    # Concurrent requests used when searching the stored checkpoints
+    _CHECKPOINT_FETCH_WORKERS = 4
+
+    # Default QoS map entries the switch adds to a stored checkpoint but not
+    # to the running-config it was copied from; the set varies by platform.
+    @staticmethod
+    def _is_volatile_checkpoint_key(key):
+        return key.startswith("qos_") and key.endswith("_map_entries")
+
+    def list_checkpoints(self):
+        """
+        Perform a GET request to list the stored configurations.
+
+        :return: List of configuration and checkpoint names.
+        """
+        try:
+            response = self.session.request("GET", "fullconfigs")
+        except Exception as e:
+            raise ResponseError("GET", e)
+
+        if not utils._response_ok(response, "GET"):
+            raise GenericOperationError(response.text, response.status_code)
+
+        return [
+            unquote(uri.rstrip("/").rsplit("/", 1)[-1])
+            for uri in json.loads(response.text)
+        ]
+
+    def _checkpoint_rejection(
+        self, source_config, destination_config, resp, find_identical=False
+    ):
+        """
+        Tell apart the two causes the switch reports with a single 400 error
+            when creating a checkpoint: identical content already stored, or
+            the requested name already in use.
+
+        :return: The exception to raise.
+        """
+        try:
+            existing = self.list_checkpoints()
+            if find_identical:
+                identical = self._find_identical_checkpoint(
+                    source_config, existing
+                )
+            else:
+                identical = None
+                if destination_config in existing:
+                    # Only the requested name can be checked cheaply.
+                    same = self._same_checkpoint_content(
+                        source_config, destination_config
+                    )
+                    if not same:
+                        return CheckpointNameConflictError(
+                            "Checkpoint {0} already exists with different "
+                            "content".format(destination_config),
+                            resp.status_code,
+                        )
+        except (GenericOperationError, ResponseError, ValueError):
+            return GenericOperationError(resp.text, resp.status_code)
+
+        if identical is not None:
+            return DuplicateCheckpointError(
+                "An identical checkpoint already exists: {0}".format(identical),
+                resp.status_code,
+                identical_checkpoint=identical,
+            )
+
+        if destination_config in existing:
+            return CheckpointNameConflictError(
+                "Checkpoint {0} already exists with different content".format(
+                    destination_config
+                ),
+                resp.status_code,
+            )
+
+        return DuplicateCheckpointError(
+            "An identical checkpoint already exists",
+            resp.status_code,
+        )
+
+    def _same_checkpoint_content(self, source_config, name):
+        source = self.get_full_config(quote(source_config, safe=""))
+        stored = self.get_full_config(quote(name, safe=""))
+        return any(
+            self._checkpoint_view(source, ignore)
+            == self._checkpoint_view(stored, ignore)
+            for ignore in (False, True)
+        )
+
+    def _find_identical_checkpoint(self, source_config, existing):
+        """
+        Look for a stored checkpoint whose content matches source_config.
+
+        :return: Name of the checkpoint, or None if there is none.
+        """
+        candidates = [
+            name
+            for name in existing
+            if name not in (source_config, "running-config")
+        ]
+
+        def fetch(name):
+            try:
+                return self.get_full_config(quote(name, safe=""))
+            except (GenericOperationError, ResponseError, ValueError):
+                return None
+
+        # Generating the source takes seconds on the switch and every stored
+        # checkpoint is a separate request, so fetch them concurrently, newest
+        # first, and stop at the first batch holding an identical one.
+        workers = self._CHECKPOINT_FETCH_WORKERS
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            source_future = pool.submit(
+                self.get_full_config, quote(source_config, safe="")
+            )
+            for start in range(0, len(candidates), workers):
+                batch = candidates[start:start + workers]
+                contents = {
+                    name: content
+                    for name, content in zip(batch, pool.map(fetch, batch))
+                    if content is not None
+                }
+                source = source_future.result()
+                # Prefer an exact match over one that ignores the volatile
+                # entries.
+                for ignore_volatile in (False, True):
+                    wanted = self._checkpoint_view(source, ignore_volatile)
+                    for name, content in contents.items():
+                        view = self._checkpoint_view(content, ignore_volatile)
+                        if view == wanted:
+                            return name
+            source_future.result()
+        return None
+
+    @classmethod
+    def _checkpoint_view(cls, config, ignore_volatile):
+        if not ignore_volatile or not isinstance(config.get("System"), dict):
+            return config
+        system = {
+            key: value
+            for key, value in config["System"].items()
+            if not cls._is_volatile_checkpoint_key(key)
+        }
+        return dict(config, System=system)
 
     def set_auto_checkpoint(self, minutes):
         """
@@ -500,7 +657,6 @@ class Configuration:
             )
 
         else:
-
             success = self.upload_switch_config_from_local(
                 config_json, config_file, config_name
             )
@@ -626,10 +782,7 @@ class Configuration:
             body = json.loads(response.text) if response.text else {}
         except ValueError:
             body = {}
-        if (
-            isinstance(body, dict)
-            and body.get("state", "success") != "success"
-        ):
+        if isinstance(body, dict) and body.get("state", "success") != "success":
             raise ConfigUploadError(
                 body.get("errors") or [{"message": response.text}],
                 operation,
