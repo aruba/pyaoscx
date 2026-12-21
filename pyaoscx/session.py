@@ -29,9 +29,17 @@ class Session:
         '1.1.1.1'
         or
         '2001:db8::11/ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff'
+
+    TLS certificate validation is enabled by default. The verify parameter
+        follows the semantics of the requests library: True (default)
+        validates the device's certificate against the system's trusted CAs,
+        a string is taken as the path to a CA bundle (or directory) used to
+        validate the certificate, and False disables validation. Disabling
+        validation exposes the connection (including the credentials) to
+        man-in-the-middle attacks, so it must be explicitly requested.
     """
 
-    def __init__(self, ip_address, api, proxy=None):
+    def __init__(self, ip_address, api, proxy=None, verify=True):
 
         self.api = API.create(api)
         self.ip = ip_address
@@ -41,9 +49,9 @@ class Session:
             if proxy is None
             else {"http": proxy, "https": proxy}
         )
+        self.verify = verify
         self.scheme = "https"
-        _prefix = "latest" if str(api) == "latest" \
-            else "v{0}".format(self.api)
+        _prefix = "latest" if str(api) == "latest" else "v{0}".format(self.api)
         self.version_path = "rest/{0}/".format(_prefix)
 
         # TODO: remove base_url once all modules use the internal
@@ -81,6 +89,11 @@ class Session:
             password: <password>
             }
         :return session: Request Session Object.
+
+        The TLS verification setting is taken from the verify attribute of
+            the request Session, which defaults to True. To disable TLS
+            certificate validation set req_session.verify to False before
+            calling this method.
         """
         ip_address = version = ""
 
@@ -97,7 +110,7 @@ class Session:
             raise Exception("Error creating Session")
 
         # Create Session
-        session = Session(ip_address, version)
+        session = Session(ip_address, version, verify=req_session.verify)
 
         # Determine proxy
         # If the proxy is not {} then it would replace the proxy
@@ -152,8 +165,9 @@ class Session:
                 password,
                 use_proxy,
                 handle_zeroized_device=True,
+                verify=self.verify,
             )
-            self.s.verify = False
+            self.s.verify = self.verify
             self.s.proxies = self.proxy
         except requests.exceptions.ConnectTimeout:
             raise Exception(
@@ -181,7 +195,7 @@ class Session:
             within the session, no parameters are required.
         """
         if self.connected:
-            Session.logout(s=self.s, url=self.base_url)
+            Session.logout(s=self.s, url=self.base_url, verify=self.verify)
 
     @classmethod
     def login(
@@ -191,6 +205,7 @@ class Session:
         password=None,
         use_proxy=True,
         handle_zeroized_device=False,
+        verify=True,
     ):
         """
         Perform a POST call to login and gain access to other API calls. If
@@ -205,6 +220,9 @@ class Session:
         :param handle_zeroized_device: Whether a zeroized device should be
             initialized, if so sets the admin password to the provided one,
             defaults to False.
+        :param verify: TLS certificate validation, defaults to True. Either
+            a boolean, or a string with the path to a CA bundle to use. Set
+            to False to explicitly disable validation (insecure).
         :return: requests.session object with loaded cookie jar
         """
         if username is None and password is None:
@@ -215,6 +233,7 @@ class Session:
         login_headers = {"Accept": "*/*", "x-use-csrf-token": "true"}
 
         s = requests.Session()
+        s.verify = verify
         o = requests.utils.urlparse(base_url)
 
         if use_proxy is False:
@@ -224,7 +243,7 @@ class Session:
             response = s.post(
                 base_url + "login",
                 data=login_data,
-                verify=False,
+                verify=verify,
                 timeout=5,
                 proxies=s.proxies,
                 headers=login_headers,
@@ -232,12 +251,24 @@ class Session:
             cls.__assign_csrftoken(response, s)
         except requests.exceptions.ConnectTimeout:
             logging.warning(
-                "ERROR: Error connecting to host: "
-                "connection attempt timed out."
+                "ERROR: Error connecting to host: connection attempt timed out."
             )
             raise LoginError(
-                "ERROR: Error connecting to host: "
-                "connection attempt timed out."
+                "ERROR: Error connecting to host: connection attempt timed out."
+            )
+        except requests.exceptions.SSLError as err:
+            logging.warning("ERROR: %s", str(err))
+            raise LoginError(
+                "ERROR: TLS verification failed: {0}. If the device uses a "
+                "certificate signed by a private CA, provide the path to "
+                "the CA bundle through the verify parameter.".format(err)
+            )
+        except requests.exceptions.SSLError as err:
+            logging.warning("ERROR: %s", str(err))
+            raise LoginError(
+                "ERROR: TLS verification failed: {0}. If the device uses a "
+                "certificate signed by a private CA, provide the path to "
+                "the CA bundle through the verify parameter.".format(err)
             )
         except requests.exceptions.ProxyError as err:
             logging.warning("ERROR: %s", str(err))
@@ -251,7 +282,7 @@ class Session:
                 response = s.post(
                     base_url + "login",
                     data=ztp_login_data,
-                    verify=False,
+                    verify=verify,
                     timeout=5,
                     proxies=s.proxies,
                     headers=login_headers,
@@ -262,7 +293,7 @@ class Session:
                     response = s.put(
                         base_url + "system/users/admin",
                         data=json.dumps(data),
-                        verify=False,
+                        verify=verify,
                         timeout=5,
                         proxies=s.proxies,
                     )
@@ -292,10 +323,14 @@ class Session:
         :param kwargs:
             keyword "s" requests.session object with loaded cookie jar
             keyword "url" URL in main() function
+            keyword "verify" (optional) TLS certificate validation, defaults
+                to the verify setting of the requests.session object.
         :return: True if successful.
         """
         response = kwargs["s"].post(
-            kwargs["url"] + "logout", verify=False, proxies=kwargs["s"].proxies
+            kwargs["url"] + "logout",
+            verify=kwargs.get("verify", kwargs["s"].verify),
+            proxies=kwargs["s"].proxies,
         )
         # Response OK check needs to be passed 'PUT' since this POST
         # call returns 200 instead of conventional 201
@@ -339,15 +374,7 @@ class Session:
         )
         return uri
 
-    def request(
-        self,
-        operation,
-        path,
-        params=None,
-        data=None,
-        verify=False,
-        headers=None,
-    ):
+    def request(self, operation, path, params=None, data=None, verify=None):
         """
         Perform a Request to the switch.
 
@@ -355,9 +382,8 @@ class Session:
         :param path: Path to the resource.
         :param params: Extra request parameters.
         :param data: Data to send in the resquest.
-        :param verify: If session should verify.
-        :param headers: Optional dictionary of extra HTTP headers to send
-            with this request only (e.g. a specific Content-Type).
+        :param verify: TLS certificate validation for this request. Defaults
+            to None, which uses the verify setting of the session.
         :return: response object from the request.
         """
         operations = {
@@ -370,9 +396,13 @@ class Session:
 
         if operation not in operations:
             raise VerificationError(
-                "The operation {0} is not supported."
-                " Use any of {1}".format(operation, list(operations.keys))
+                "The operation {0} is not supported. Use any of {1}".format(
+                    operation, list(operations.keys)
+                )
             )
+
+        if verify is None:
+            verify = self.verify
 
         return operations[operation](
             self._build_uri(path),
@@ -387,9 +417,7 @@ class Session:
     def __assign_csrftoken(cls, response, session):
         if "X-Csrf-Token" in response.headers:
             csrftoken = response.headers["X-Csrf-Token"]
-            session.headers.update(
-                {"Accept": "*/*", "x-csrf-token": csrftoken}
-            )
+            session.headers.update({"Accept": "*/*", "x-csrf-token": csrftoken})
         else:
             logging.warning(
                 "WARNING: This version doesn't support X-Csrf-Token"

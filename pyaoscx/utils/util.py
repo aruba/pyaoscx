@@ -393,6 +393,30 @@ def _response_ok(response, call_type):
     return response.status_code in ok_codes[call_type]
 
 
+def _set_curl_tls_verification(curl, verify):
+    """
+    Configure TLS certificate validation in a pycurl handle, following the
+        semantics of the verify parameter of the requests library.
+
+    :param curl: pycurl.Curl object to configure.
+    :param verify: True to validate the server's certificate against the
+        default trusted CAs, a string with the path to a CA bundle file (or
+        a directory with CA certificates) to validate against, or False to
+        disable validation (insecure).
+    """
+    if verify is False:
+        curl.setopt(curl.SSL_VERIFYPEER, 0)
+        curl.setopt(curl.SSL_VERIFYHOST, 0)
+        return
+    curl.setopt(curl.SSL_VERIFYPEER, 1)
+    curl.setopt(curl.SSL_VERIFYHOST, 2)
+    if isinstance(verify, str):
+        if os.path.isdir(verify):
+            curl.setopt(curl.CAPATH, verify)
+        else:
+            curl.setopt(curl.CAINFO, verify)
+
+
 def file_upload(session, file_path, complete_uri, try_pycurl=False):
     """
     Upload any file given a URI and the path to a file located on the local
@@ -465,8 +489,7 @@ def file_upload(session, file_path, complete_uri, try_pycurl=False):
         c.setopt(c.HTTPHEADER, login_headers)
         c.setopt(c.CUSTOMREQUEST, "POST")
         c.setopt(c.POSTFIELDS, postfields)
-        c.setopt(c.SSL_VERIFYPEER, False)
-        c.setopt(c.SSL_VERIFYHOST, False)
+        _set_curl_tls_verification(c, session.verify)
         c.setopt(c.HEADERFUNCTION, header_function)
         c.setopt(c.WRITEFUNCTION, response_function)
         c.perform()
@@ -487,8 +510,7 @@ def file_upload(session, file_path, complete_uri, try_pycurl=False):
         c.setopt(c.HTTPHEADER, upload_headers)
         c.setopt(c.WRITEFUNCTION, response_function)
         c.setopt(c.CUSTOMREQUEST, "POST")
-        c.setopt(c.SSL_VERIFYPEER, 0)
-        c.setopt(c.SSL_VERIFYHOST, 0)
+        _set_curl_tls_verification(c, session.verify)
         c.setopt(
             c.HTTPPOST,
             [
@@ -514,8 +536,7 @@ def file_upload(session, file_path, complete_uri, try_pycurl=False):
         c.setopt(c.HTTPHEADER, logout_headers)
         c.setopt(c.WRITEFUNCTION, response_function)
         c.setopt(c.CUSTOMREQUEST, "POST")
-        c.setopt(c.SSL_VERIFYPEER, 0)
-        c.setopt(c.SSL_VERIFYHOST, 0)
+        _set_curl_tls_verification(c, session.verify)
         c.perform()
         c.close()
         if status_code != 200:
@@ -542,7 +563,7 @@ def file_upload(session, file_path, complete_uri, try_pycurl=False):
             # Perform File Upload
             response_file_upload = session.s.post(
                 complete_uri,
-                verify=False,
+                verify=session.verify,
                 data=m_part,
                 headers=file_header,
                 proxies=session.proxy,

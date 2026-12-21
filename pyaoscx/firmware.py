@@ -18,7 +18,7 @@ def get_firmware_version(**kwargs):
     target_url = kwargs["url"] + "firmware"
 
     response = kwargs["s"].get(
-        target_url, verify=False, proxies=kwargs["s"].proxies
+        target_url, verify=kwargs["s"].verify, proxies=kwargs["s"].proxies
     )
 
     if not utils._response_ok(response, "GET"):
