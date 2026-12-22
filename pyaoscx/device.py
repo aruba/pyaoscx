@@ -46,7 +46,6 @@ class Device(PyaoscxFactory, metaclass=Singleton):
 
         non_configurable_attrs = [
             "admin_password_set",
-            "aruba_central",
             "boot_time",
             "capabilities",
             "capacities",
