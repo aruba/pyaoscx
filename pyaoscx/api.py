@@ -158,6 +158,7 @@ class API(ABC):
             "PoEInterface": "poe_interface",
             "LLDPNeighbor": "lldp_neighbor",
             "Mac": "mac",
+            "Neighbor": "neighbor",
             "StaticMac": "static_mac",
             "Qos": "qos",
             "QosCos": "qos_cos",
