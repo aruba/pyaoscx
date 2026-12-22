@@ -374,7 +374,15 @@ class Session:
         )
         return uri
 
-    def request(self, operation, path, params=None, data=None, verify=None):
+    def request(
+        self,
+        operation,
+        path,
+        params=None,
+        data=None,
+        verify=None,
+        headers=None,
+    ):
         """
         Perform a Request to the switch.
 
@@ -384,6 +392,8 @@ class Session:
         :param data: Data to send in the resquest.
         :param verify: TLS certificate validation for this request. Defaults
             to None, which uses the verify setting of the session.
+        :param headers: Optional dictionary of extra HTTP headers to send
+            with this request only (e.g. a specific Content-Type).
         :return: response object from the request.
         """
         operations = {
