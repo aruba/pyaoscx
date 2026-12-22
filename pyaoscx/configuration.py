@@ -11,6 +11,7 @@ from urllib.parse import quote, quote_plus, unquote
 from pyaoscx.exceptions.checkpoint_name_conflict_error import (
     CheckpointNameConflictError,
 )
+from pyaoscx.exceptions.config_upload_error import ConfigUploadError
 from pyaoscx.exceptions.duplicate_checkpoint_error import (
     DuplicateCheckpointError,
 )
