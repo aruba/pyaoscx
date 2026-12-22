@@ -1,3 +1,18 @@
+# Unreleased
+
+## Notable Changes
+
+* Added the `Neighbor` class (`pyaoscx/neighbor.py`) to read the ARP (IPv4)
+  and ND (IPv6) neighbor table of a VRF (CLI `show arp vrf <vrf>` and
+  `show ipv6 neighbors vrf <vrf>`, `/system/vrfs/{vrf}/neighbors`).
+  `Neighbor.get_all(session, vrf, address_family=None)` returns the entries
+  of a VRF, keyed by `<ip_address>,<port>` and filled with their attributes
+  (`mac`, `state`, `from`, `address_family`, ...) in a single request;
+  `address_family="ipv4"` or `"ipv6"` only returns the ARP or ND entries.
+  `port` and `phy_port` are `Interface` objects. `Neighbor.get_facts()`
+  returns the raw entries of all the VRFs. The table is read-only:
+  `create()`, `update()`, `apply()` and `delete()` do nothing.
+
 # 2.6.0
 
 ## Notable Changes
