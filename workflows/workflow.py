@@ -1,5 +1,3 @@
-import urllib3
-
 from pyaoscx.session import Session
 from pyaoscx.pyaoscx_factory import PyaoscxFactory
 from pyaoscx.vlan import Vlan
@@ -9,7 +7,12 @@ from pyaoscx.interface import Interface
 version = "10.04"
 switch_ip = "172.25.0.2"
 
-urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
+# TLS certificate validation is enabled by default. If the switch uses a
+# certificate signed by a private CA, pass the path to the CA bundle:
+#     s = Session(switch_ip, version, verify="/path/to/ca-bundle.pem")
+# To disable validation (insecure, not recommended) it must be explicitly
+# requested:
+#     s = Session(switch_ip, version, verify=False)
 s = Session(switch_ip, version)
 s.open("admin", "admin")
 

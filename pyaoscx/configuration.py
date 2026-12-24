@@ -1,11 +1,20 @@
 # (C) Copyright 2019-2023 Hewlett Packard Enterprise Development LP.
 # Apache License 2.0
 
+import base64
 import json
 import logging
 
-from urllib.parse import quote_plus
+from concurrent.futures import ThreadPoolExecutor
+from urllib.parse import quote, quote_plus, unquote
 
+from pyaoscx.exceptions.checkpoint_name_conflict_error import (
+    CheckpointNameConflictError,
+)
+from pyaoscx.exceptions.config_upload_error import ConfigUploadError
+from pyaoscx.exceptions.duplicate_checkpoint_error import (
+    DuplicateCheckpointError,
+)
 from pyaoscx.exceptions.generic_op_error import GenericOperationError
 from pyaoscx.exceptions.response_error import ResponseError
 from pyaoscx.exceptions.verification_error import VerificationError
@@ -111,7 +120,6 @@ class Configuration:
             modified = False
 
         else:
-
             put_data = json.dumps(system_data)
 
             try:
@@ -287,7 +295,9 @@ class Configuration:
         # Return result
         return success
 
-    def create_checkpoint(self, source_config, destination_config):
+    def create_checkpoint(
+        self, source_config, destination_config, find_identical=False
+    ):
         """
         Perform a PUT request to create a new checkpoint or copy an existing
               checkpoint to AOS-CX switch config.
@@ -296,9 +306,22 @@ class Configuration:
             checkpoint needs to be created or copied.
         :param destination_config: Name of the destination configuration or
             name of checkpoint.
-        :return: True if success.
+        :param find_identical: When the switch rejects the checkpoint because
+            an identical one already exists, search the stored checkpoints for
+            it so DuplicateCheckpointError.identical_checkpoint is set. This
+            reads every stored checkpoint and can take many seconds.
+        :return: True if a checkpoint was created or its content changed,
+            False if the destination already held the same configuration.
         """
         success = False
+
+        # The stored checkpoint is not byte-identical to the running
+        # configuration it was copied from (the switch adds default entries),
+        # so compare the destination before and after the copy instead.
+        try:
+            before = self.get_full_config(destination_config)
+        except GenericOperationError:
+            before = None
 
         source_url = "{0}fullconfigs/{1}".format(
             self.session.resource_prefix, source_config
@@ -314,12 +337,213 @@ class Configuration:
             raise ResponseError("PUT", e)
 
         if not utils._response_ok(response, "PUT"):
+            if (
+                response.status_code == 400
+                and self._CHECKPOINT_REJECTED_MSG in response.text
+            ):
+                raise self._checkpoint_rejection(
+                    source_config, destination_config, response, find_identical
+                )
             raise GenericOperationError(response.text, response.status_code)
 
         success = True
 
+        if before is not None:
+            success = self.get_full_config(destination_config) != before
+
         # Return result
         return success
+
+    # Text of the switch error that merges a name clash with duplicate content
+    _CHECKPOINT_REJECTED_MSG = "or it is a duplicate checkpoint"
+
+    # Concurrent requests used when searching the stored checkpoints
+    _CHECKPOINT_FETCH_WORKERS = 4
+
+    # Default QoS map entries the switch adds to a stored checkpoint but not
+    # to the running-config it was copied from; the set varies by platform.
+    @staticmethod
+    def _is_volatile_checkpoint_key(key):
+        return key.startswith("qos_") and key.endswith("_map_entries")
+
+    def list_checkpoints(self):
+        """
+        Perform a GET request to list the stored configurations.
+
+        :return: List of configuration and checkpoint names.
+        """
+        try:
+            response = self.session.request("GET", "fullconfigs")
+        except Exception as e:
+            raise ResponseError("GET", e)
+
+        if not utils._response_ok(response, "GET"):
+            raise GenericOperationError(response.text, response.status_code)
+
+        return [
+            unquote(uri.rstrip("/").rsplit("/", 1)[-1])
+            for uri in json.loads(response.text)
+        ]
+
+    def _checkpoint_rejection(
+        self, source_config, destination_config, resp, find_identical=False
+    ):
+        """
+        Tell apart the two causes the switch reports with a single 400 error
+            when creating a checkpoint: identical content already stored, or
+            the requested name already in use.
+
+        :return: The exception to raise.
+        """
+        try:
+            existing = self.list_checkpoints()
+            if find_identical:
+                identical = self._find_identical_checkpoint(
+                    source_config, existing
+                )
+            else:
+                identical = None
+                if destination_config in existing:
+                    # Only the requested name can be checked cheaply.
+                    same = self._same_checkpoint_content(
+                        source_config, destination_config
+                    )
+                    if not same:
+                        return CheckpointNameConflictError(
+                            "Checkpoint {0} already exists with different "
+                            "content".format(destination_config),
+                            resp.status_code,
+                        )
+        except (GenericOperationError, ResponseError, ValueError):
+            return GenericOperationError(resp.text, resp.status_code)
+
+        if identical is not None:
+            return DuplicateCheckpointError(
+                "An identical checkpoint already exists: {0}".format(identical),
+                resp.status_code,
+                identical_checkpoint=identical,
+            )
+
+        if destination_config in existing:
+            return CheckpointNameConflictError(
+                "Checkpoint {0} already exists with different content".format(
+                    destination_config
+                ),
+                resp.status_code,
+            )
+
+        return DuplicateCheckpointError(
+            "An identical checkpoint already exists",
+            resp.status_code,
+        )
+
+    def _same_checkpoint_content(self, source_config, name):
+        source = self.get_full_config(quote(source_config, safe=""))
+        stored = self.get_full_config(quote(name, safe=""))
+        return any(
+            self._checkpoint_view(source, ignore)
+            == self._checkpoint_view(stored, ignore)
+            for ignore in (False, True)
+        )
+
+    def _find_identical_checkpoint(self, source_config, existing):
+        """
+        Look for a stored checkpoint whose content matches source_config.
+
+        :return: Name of the checkpoint, or None if there is none.
+        """
+        candidates = [
+            name
+            for name in existing
+            if name not in (source_config, "running-config")
+        ]
+
+        def fetch(name):
+            try:
+                return self.get_full_config(quote(name, safe=""))
+            except (GenericOperationError, ResponseError, ValueError):
+                return None
+
+        # Generating the source takes seconds on the switch and every stored
+        # checkpoint is a separate request, so fetch them concurrently, newest
+        # first, and stop at the first batch holding an identical one.
+        workers = self._CHECKPOINT_FETCH_WORKERS
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            source_future = pool.submit(
+                self.get_full_config, quote(source_config, safe="")
+            )
+            for start in range(0, len(candidates), workers):
+                batch = candidates[start:start + workers]
+                contents = {
+                    name: content
+                    for name, content in zip(batch, pool.map(fetch, batch))
+                    if content is not None
+                }
+                source = source_future.result()
+                # Prefer an exact match over one that ignores the volatile
+                # entries.
+                for ignore_volatile in (False, True):
+                    wanted = self._checkpoint_view(source, ignore_volatile)
+                    for name, content in contents.items():
+                        view = self._checkpoint_view(content, ignore_volatile)
+                        if view == wanted:
+                            return name
+            source_future.result()
+        return None
+
+    @classmethod
+    def _checkpoint_view(cls, config, ignore_volatile):
+        if not ignore_volatile or not isinstance(config.get("System"), dict):
+            return config
+        system = {
+            key: value
+            for key, value in config["System"].items()
+            if not cls._is_volatile_checkpoint_key(key)
+        }
+        return dict(config, System=system)
+
+    def set_auto_checkpoint(self, minutes):
+        """
+        Perform a POST request to arm the auto-checkpoint (confirmed commit)
+            timer. If the configuration is not confirmed before the timer
+            expires the switch automatically rolls it back.
+
+        :param minutes: Auto-checkpoint timer interval in minutes (1-60).
+        :return: True if success.
+        """
+        try:
+            response = self.session.request(
+                "POST",
+                "configs/autocheckpoint",
+                data=json.dumps({"minutes": minutes}),
+            )
+        except Exception as e:
+            raise ResponseError("POST", e)
+
+        # This endpoint returns 200 (not the usual 201) on success.
+        if response.status_code not in (200, 201):
+            raise GenericOperationError(response.text, response.status_code)
+
+        return True
+
+    def confirm_auto_checkpoint(self):
+        """
+        Perform a PUT request to confirm the running configuration and end the
+            auto-checkpoint (confirmed commit) timer.
+
+        :return: True if success.
+        """
+        try:
+            response = self.session.request(
+                "PUT", "configs/autocheckpoint", data=json.dumps({})
+            )
+        except Exception as e:
+            raise ResponseError("PUT", e)
+
+        if not utils._response_ok(response, "PUT"):
+            raise GenericOperationError(response.text, response.status_code)
+
+        return True
 
     def setup_mgmt_nameservers_dns(self, primary=None, secondary=None):
         """
@@ -371,6 +595,8 @@ class Configuration:
         config_json=None,
         vrf=None,
         remote_file_tftp_path=None,
+        config_cli=None,
+        operation="replace",
     ):
         """
         Uploads configuration from a configuration file.
@@ -389,9 +615,26 @@ class Configuration:
         :param remote_file_tftp_path: String for TFTP server address and path
             for copying off configuration, must be reachable through provided
             vrf. Defaults to None.
+        :param config_cli: String with the file name and path of a local
+            configuration in CLI format. The content is sent directly in the
+            request payload (no TFTP server needed). Defaults to None.
+        :param operation: String with the operation to perform when uploading
+            a CLI configuration, either 'replace' or 'merge'. Only used with
+            config_cli. Defaults to 'replace'.
         :return: Return boolean True if response is successful.
         """
         success = False
+
+        if config_cli is not None:
+            if remote_file_tftp_path is not None or config_json or config_file:
+                raise VerificationError(
+                    "Upload Config",
+                    "config_cli cannot be combined with config_file, "
+                    "config_json or remote_file_tftp_path",
+                )
+            return self.upload_switch_config_cli_from_local(
+                config_cli, config_name, operation
+            )
 
         if remote_file_tftp_path is not None:
             if vrf is None:
@@ -415,7 +658,6 @@ class Configuration:
             )
 
         else:
-
             success = self.upload_switch_config_from_local(
                 config_json, config_file, config_name
             )
@@ -466,3 +708,86 @@ class Configuration:
             raise GenericOperationError(response.text, response.status_code)
 
         return success
+
+    def upload_switch_config_cli_from_local(
+        self, config_cli, config_name="running-config", operation="replace"
+    ):
+        """
+        Uploads a configuration in CLI format from a local file, sending its
+            content directly in the request payload (PUT /configs/{name}).
+
+        :param config_cli: String with the file name and path of the local
+            configuration in CLI format.
+        :param config_name: String with the configuration to be uploaded to,
+            only 'running-config' or 'startup-config' can be used. Defaults to
+            'running-config'.
+        :param operation: String with the operation to perform, 'replace'
+            replaces the whole configuration, 'merge' merges it into the
+            existing one. Defaults to 'replace'.
+        :return: Return boolean True if response is successful.
+        :raises ConfigUploadError: If the switch rejects the configuration.
+            Its errors attribute holds the list of errors returned by the
+            switch (line, context, command, message). With 'replace' nothing
+            is applied, with 'merge' the valid lines are applied.
+        :raises GenericOperationError: If the upload request is refused. With
+            HTTP 400, 404, 405 or 415 the message states that the CLI format
+            upload is probably not supported by the switch.
+        """
+        if config_name not in ("running-config", "startup-config"):
+            raise VerificationError(
+                "Upload Config",
+                "Only running-config or startup-config "
+                "can be uploaded using CLI format",
+            )
+        if operation not in ("replace", "merge"):
+            raise VerificationError(
+                "Upload Config",
+                "operation must be either 'replace' or 'merge'",
+            )
+
+        with open(config_cli, "rb") as cli_file:
+            cli_content = cli_file.read()
+
+        # The REST API expects the CLI configuration base64 encoded
+        payload = base64.b64encode(cli_content).decode("ascii")
+
+        uri = "configs/{0}".format(config_name)
+        try:
+            response = self.session.request(
+                "PUT",
+                uri,
+                params={"operation": operation},
+                data=payload,
+                headers={"Content-Type": "text/plain"},
+            )
+        except Exception as e:
+            raise ResponseError("PUT", e)
+
+        if not utils._response_ok(response, "PUT"):
+            message = response.text
+            # Supported firmwares answer 200 even when commands are rejected,
+            # so these codes mean the CLI format upload itself was refused.
+            if response.status_code in (400, 404, 405, 415):
+                message = (
+                    "Uploading a configuration in CLI format is {0}: "
+                    "{1}".format(
+                        GenericOperationError.unsupported_hint,
+                        (response.text or "").strip(),
+                    )
+                )
+            raise GenericOperationError(message, response.status_code)
+
+        # The switch answers HTTP 200 even when commands are rejected, the
+        # outcome is in the body: {"state": "success"|"failure", "errors": []}
+        try:
+            body = json.loads(response.text) if response.text else {}
+        except ValueError:
+            body = {}
+        if isinstance(body, dict) and body.get("state", "success") != "success":
+            raise ConfigUploadError(
+                body.get("errors") or [{"message": response.text}],
+                operation,
+                response.status_code,
+            )
+
+        return True

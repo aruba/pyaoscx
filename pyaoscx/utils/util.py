@@ -1,6 +1,7 @@
 # (C) Copyright 2019-2024 Hewlett Packard Enterprise Development LP.
 # Apache License 2.0
 
+import json
 import os
 import re
 
@@ -168,6 +169,30 @@ l4_ports = {
 r_l4_ports = {v: k for k, v in l4_ports.items()}
 
 
+def nest_compound_keys(data, attributes, separator=","):
+    """
+    Convert the compound keys of the given attributes into nested
+        dictionaries, in place. The switch returns some attributes with
+        compound keys, for example {"ipv4-unicast,in": uri}, but only accepts
+        them as nested dictionaries, {"ipv4-unicast": {"in": uri}}.
+    :param data: Dictionary with the data returned by the switch.
+    :param attributes: Names of the attributes to convert.
+    :param separator: Separator used in the compound keys.
+    """
+    for attribute in attributes:
+        value = data.get(attribute)
+        if not isinstance(value, dict):
+            continue
+        nested = {}
+        for key, item in value.items():
+            parts = key.split(separator) if isinstance(key, str) else [key]
+            level = nested
+            for part in parts[:-1]:
+                level = level.setdefault(part, {})
+            level[parts[-1]] = item
+        data[attribute] = nested
+
+
 def create_attrs(obj, data_dictionary):
     """
     Given a dictionary object creates class attributes. The methods implements
@@ -226,6 +251,11 @@ def delete_attrs(obj, attr_list):
     """
     for attr in attr_list:
         if hasattr(obj, attr):
+            # Skip class-level data descriptors such as read-only properties:
+            # they are not instance attributes and delattr would raise
+            # AttributeError ("property ... has no deleter").
+            if isinstance(getattr(type(obj), attr, None), property):
+                continue
             delattr(obj, attr)
 
 
@@ -288,6 +318,63 @@ def set_config_attrs(
     obj.__setattr__(config_attrs, new_config_attrs)
 
 
+def set_system_attribute(session, name, value, operation, normalize=None):
+    """
+    Read the whole writable configuration of /system and PUT it back with one
+        attribute set to a new value, only when that value differs. A PUT
+        replaces the whole system resource: sending only the modified
+        attribute would reset every other one (virtual MAC, NTP, GBP, ...) to
+        its default value, and a PATCH cannot remove a key of a dictionary
+        attribute such as aaa.
+
+    :param session: pyaoscx.Session object.
+    :param name: Name of the /system attribute.
+    :param value: New value, or None to remove the attribute.
+    :param operation: Operation name reported on a failed PUT.
+    :param normalize: Optional callable applied to the current value before
+        comparing it with the new one.
+    :return modified: Returns True if a PUT request was made.
+    """
+    payload = {
+        "depth": session.api.default_depth,
+        "selector": session.api.default_selector,
+    }
+    try:
+        response = session.request("GET", "system", params=payload)
+    except Exception as e:
+        raise ResponseError("GET", e)
+
+    if not _response_ok(response, "GET"):
+        raise GenericOperationError(response.text, response.status_code)
+
+    config_data = json.loads(response.text)
+
+    current = config_data.get(name)
+    if normalize is not None:
+        current = normalize(current)
+    if current == value:
+        return False
+
+    if value is None:
+        config_data.pop(name, None)
+    else:
+        config_data[name] = value
+
+    try:
+        response = session.request(
+            "PUT", "system", data=json.dumps(config_data)
+        )
+    except Exception as e:
+        raise ResponseError("PUT", e)
+
+    if not _response_ok(response, "PUT"):
+        raise GenericOperationError(
+            response.text, response.status_code, operation
+        )
+
+    return True
+
+
 def _response_ok(response, call_type):
     """
     Checks whether API HTTP response contains the associated OK code.
@@ -298,11 +385,36 @@ def _response_ok(response, call_type):
     ok_codes = {
         "GET": [200],
         "PUT": [200, 204],
+        "PATCH": [200, 204],
         "POST": [201],
         "DELETE": [204],
     }
 
     return response.status_code in ok_codes[call_type]
+
+
+def _set_curl_tls_verification(curl, verify):
+    """
+    Configure TLS certificate validation in a pycurl handle, following the
+        semantics of the verify parameter of the requests library.
+
+    :param curl: pycurl.Curl object to configure.
+    :param verify: True to validate the server's certificate against the
+        default trusted CAs, a string with the path to a CA bundle file (or
+        a directory with CA certificates) to validate against, or False to
+        disable validation (insecure).
+    """
+    if verify is False:
+        curl.setopt(curl.SSL_VERIFYPEER, 0)
+        curl.setopt(curl.SSL_VERIFYHOST, 0)
+        return
+    curl.setopt(curl.SSL_VERIFYPEER, 1)
+    curl.setopt(curl.SSL_VERIFYHOST, 2)
+    if isinstance(verify, str):
+        if os.path.isdir(verify):
+            curl.setopt(curl.CAPATH, verify)
+        else:
+            curl.setopt(curl.CAINFO, verify)
 
 
 def file_upload(session, file_path, complete_uri, try_pycurl=False):
@@ -377,8 +489,7 @@ def file_upload(session, file_path, complete_uri, try_pycurl=False):
         c.setopt(c.HTTPHEADER, login_headers)
         c.setopt(c.CUSTOMREQUEST, "POST")
         c.setopt(c.POSTFIELDS, postfields)
-        c.setopt(c.SSL_VERIFYPEER, False)
-        c.setopt(c.SSL_VERIFYHOST, False)
+        _set_curl_tls_verification(c, session.verify)
         c.setopt(c.HEADERFUNCTION, header_function)
         c.setopt(c.WRITEFUNCTION, response_function)
         c.perform()
@@ -399,8 +510,7 @@ def file_upload(session, file_path, complete_uri, try_pycurl=False):
         c.setopt(c.HTTPHEADER, upload_headers)
         c.setopt(c.WRITEFUNCTION, response_function)
         c.setopt(c.CUSTOMREQUEST, "POST")
-        c.setopt(c.SSL_VERIFYPEER, 0)
-        c.setopt(c.SSL_VERIFYHOST, 0)
+        _set_curl_tls_verification(c, session.verify)
         c.setopt(
             c.HTTPPOST,
             [
@@ -426,8 +536,7 @@ def file_upload(session, file_path, complete_uri, try_pycurl=False):
         c.setopt(c.HTTPHEADER, logout_headers)
         c.setopt(c.WRITEFUNCTION, response_function)
         c.setopt(c.CUSTOMREQUEST, "POST")
-        c.setopt(c.SSL_VERIFYPEER, 0)
-        c.setopt(c.SSL_VERIFYHOST, 0)
+        _set_curl_tls_verification(c, session.verify)
         c.perform()
         c.close()
         if status_code != 200:
@@ -454,7 +563,7 @@ def file_upload(session, file_path, complete_uri, try_pycurl=False):
             # Perform File Upload
             response_file_upload = session.s.post(
                 complete_uri,
-                verify=False,
+                verify=session.verify,
                 data=m_part,
                 headers=file_header,
                 proxies=session.proxy,

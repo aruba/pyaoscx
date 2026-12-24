@@ -70,9 +70,7 @@ class PyaoscxModule(ABC):
         @functools.wraps(func)
         def is_deprecated(*args, **kwargs):
             warnings.warn(
-                "{0} will be removed in a future version".format(
-                    func.__name__
-                ),
+                "{0} will be removed in a future version".format(func.__name__),
                 category=DeprecationWarning,
                 stacklevel=2,
             )
@@ -127,10 +125,10 @@ class PyaoscxModule(ABC):
     @connected
     def update(self):
         """
-        Perform a PUT call to apply changes to an existing
+        Perform a PUT or PATCH call to apply changes to an existing
             <pyaoscx_module_type> table entry.
 
-        :return: True if Object was modified and a PUT request was
+        :return: True if Object was modified and a PUT or PATCH request was
             made.
         """
         pass
@@ -226,9 +224,29 @@ class PyaoscxModule(ABC):
 
         return json.loads(response.text)
 
+    def _patch_data(self, data):
+        """
+        Perform a PATCH request to the switch. Only the attributes sent are
+            changed; the ones left out (for example, attributes introduced by
+            newer REST versions that the SDK does not read) are preserved,
+            unlike a PUT request that replaces the whole resource.
+
+        :param data: data to send.
+        :return: True if the object was modified.
+        """
+        if data == self._original_attributes:
+            return False
+
+        self._send_data(self.path, data, "PATCH", "Update")
+        # Set new original attributes
+        self._original_attributes = data
+        # Object was modified
+        return True
+
     def _put_data(self, data):
         """
-        Perform a PUT request to the switch.
+        Perform a PUT request to the switch, replacing the whole resource.
+            Prefer _patch_data to update an existing resource.
 
         :param data: data to send.
         :return: True if the object was modified.
@@ -255,7 +273,7 @@ class PyaoscxModule(ABC):
 
     def _send_data(self, path, data, http_verb, display_verb):
         """
-        Perform either PUT or POST operation to the switch.
+        Perform a PUT, PATCH or POST operation to the switch.
 
         :param path: path of the resource for the request. This could
             the base URI if this was called in a create method, or

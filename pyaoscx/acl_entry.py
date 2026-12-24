@@ -150,12 +150,27 @@ class AclEntry(PyaoscxModule):
             _exclude_args.extend(self.cap_ecn)
         if "classifier_ace_frg" not in parent_acl.capabilities:
             _exclude_args.extend(self.cap_frg)
-        if "classifier_ace_tcp_flags" not in parent_acl.capabilities:
-            _exclude_args.extend(self.cap_tcp_flags)
-        if "classifier_ace_tcp_flg_cwr" not in parent_acl.capabilities:
-            _exclude_args.append("tcp_cwr")
-        if "classifier_ace_tcp_flg_ece" not in parent_acl.capabilities:
-            _exclude_args.append("tcp_ece")
+        # Switches advertise TCP flag support as "classifier_ace_tcp_flg" and
+        # "established" as "classifier_ace_est". There are no per-flag
+        # capabilities for CWR/ECE, so they follow the generic flag capability.
+        if not any(
+            cap in parent_acl.capabilities
+            for cap in ("classifier_ace_tcp_flg", "classifier_ace_tcp_flags")
+        ):
+            _exclude_args.extend(
+                flag
+                for flag in self.cap_tcp_flags
+                if flag != "tcp_established"
+            )
+        if not any(
+            cap in parent_acl.capabilities
+            for cap in (
+                "classifier_ace_est",
+                "classifier_ace_tcp_flg",
+                "classifier_ace_tcp_flags",
+            )
+        ):
+            _exclude_args.append("tcp_established")
         if "classifier_ace_pre" not in parent_acl.capabilities:
             _exclude_args.extend(self.cap_pre)
         if "classifier_acl_object_group" not in parent_acl.capabilities:
@@ -167,8 +182,19 @@ class AclEntry(PyaoscxModule):
         if "classifier_ace_ttl" not in parent_acl.capabilities:
             _exclude_args.extend(self.cap_ttl)
         if "action" not in kwargs or kwargs["action"] == "permit":
-            if "classifier_acl_log_permit" not in parent_acl.capabilities:
-                _exclude_args.extend(self.cap_log)
+            # Some switches do not list "classifier_acl_log_permit" but still
+            # accept logging on permit entries, so only warn.
+            if (
+                "log" in kwargs
+                and "classifier_acl_log_permit" not in parent_acl.capabilities
+            ):
+                logging.warning(
+                    "[ACL %s/%s - Entry %s] Switch does not advertise log "
+                    "support for permit entries",
+                    parent_acl.name,
+                    parent_acl.list_type,
+                    sequence_number,
+                )
         elif kwargs["action"] == "deny":
             if "classifier_acl_log_deny" not in parent_acl.capabilities:
                 _exclude_args.extend(self.cap_log)

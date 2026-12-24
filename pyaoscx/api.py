@@ -28,6 +28,18 @@ class API(ABC):
         """
         version_name = "v" + target_version.replace(".", "_")
 
+        if target_version == "latest":
+            # Resolve "latest" to the newest shipped API version.
+            from pkgutil import iter_modules
+            from pyaoscx import rest
+
+            versions = sorted(
+                m.name
+                for m in iter_modules(rest.__path__)
+                if m.name.startswith("v10_")
+            )
+            version_name = versions[-1] if versions else "v10_09"
+
         try:
             # Import the appropriate API class based on the name.
             target_module = "pyaoscx.rest.{0}.api".format(version_name)
@@ -133,40 +145,115 @@ class API(ABC):
         :param name: Name of the module's class to be imported.
         """
         module_names = {
-            "Interface": "rest.v{0}.interface".format(
-                self.version.replace(".", "_")
-            ),
-            "Ipv6": "ipv6",
-            "Vlan": "vlan",
-            "Vrf": "vrf",
-            "Vsx": "vsx",
-            "BgpRouter": "bgp_router",
-            "BgpNeighbor": "bgp_neighbor",
-            "VrfAddressFamily": "vrf_address_family",
-            "ObjectGroup": "object_group",
-            "OspfRouter": "ospf_router",
-            "Ospfv3Router": "ospfv3_router",
-            "OspfVlink": "ospf_virtual_link",
-            "OspfArea": "ospf_area",
-            "OspfInterface": "ospf_interface",
-            "DhcpRelay": "dhcp_relay",
+            "Aaa": "aaa",
+            "AaaAccountingAttributes": "aaa_accounting_attributes",
+            "AaaServerGroup": "aaa_server_group",
+            "AaaServerGroupPrio": "aaa_server_group_prio",
             "ACL": "acl",
             "AclEntry": "acl_entry",
             "AggregateAddress": "aggregate_address",
-            "StaticRoute": "static_route",
-            "StaticNexthop": "static_nexthop",
-            "PoEInterface": "poe_interface",
+            "AppRecognition": "app_recognition",
+            "BgpAspathFilter": "bgp_aspath_filter",
+            "BgpAspathFilterEntry": "bgp_aspath_filter_entry",
+            "BgpCommunityFilter": "bgp_community_filter",
+            "BgpCommunityFilterEntry": "bgp_community_filter_entry",
+            "BgpNeighbor": "bgp_neighbor",
+            "BgpRouter": "bgp_router",
+            "CaptivePortalProfile": "captive_portal_profile",
+            "Class": "class",
+            "ClassEntry": "class_entry",
+            "ClientProbeProfile": "client_probe_profile",
+            "ClientProbeProfileEntry": "client_probe_profile_entry",
+            "DhcpRelay": "dhcp_relay",
+            "Dhcpv4SnoopingGuardPolicy": "dhcpv4_snooping_guard_policy",
+            "Dhcpv6SnoopingGuardPolicy": "dhcpv6_snooping_guard_policy",
+            "Evpn": "evpn",
+            "EvpnVlan": "evpn_vlan",
+            "EvpnVlanAwareBundle": "evpn_vlan_aware_bundle",
+            "GbpRole": "gbp_role",
+            "Interface": "rest.v{}.interface".format(
+                self.version.replace(".", "_")
+            ),
+            "IpfixFlowExporter": "ipfix_flow_exporter",
+            "IpfixFlowMonitor": "ipfix_flow_monitor",
+            "IpfixFlowRecord": "ipfix_flow_record",
+            "Ipv6": "ipv6",
+            "Ipv6DestinationGuardPolicy": "ipv6_destination_guard_policy",
+            "IpslaResponder": "ipsla_responder",
+            "IpslaSource": "ipsla_source",
+            "IpslaTrackObject": "ipsla_track_object",
+            "Keychain": "keychain",
+            "KeychainKey": "keychain_key",
             "LLDPNeighbor": "lldp_neighbor",
             "Mac": "mac",
-            "StaticMac": "static_mac",
+            "MacsecPolicy": "macsec_policy",
+            "Mirror": "mirror",
+            "MirrorEndpoint": "mirror_endpoint",
+            "MkaPolicy": "mka_policy",
+            "NtpAssociation": "ntp_association",
+            "NtpKey": "ntp_key",
+            "ObjectGroup": "object_group",
+            "OspfArea": "ospf_area",
+            "OspfInterface": "ospf_interface",
+            "OspfRouter": "ospf_router",
+            "Ospfv3Router": "ospfv3_router",
+            "OspfVlink": "ospf_virtual_link",
+            "PbrActionList": "pbr_action_list",
+            "PbrActionListEntry": "pbr_action_list_entry",
+            "PoEInterface": "poe_interface",
+            "PortAccessAbp": "port_access_abp",
+            "PortAccessAuthConfiguration": "port_access_auth_configuration",
+            "PortAccessCdpGroup": "port_access_device_group",
+            "PortAccessGbp": "port_access_gbp",
+            "PortAccessLldpGroup": "port_access_device_group",
+            "PortAccessPolicy": "port_access_policy",
+            "PortAccessRole": "port_access_role",
+            "PortAccessVlanGroup": "port_access_vlan_group",
+            "PrefixList": "prefix_list",
+            "PrefixListEntry": "prefix_list_entry",
             "Qos": "qos",
             "QosCos": "qos_cos",
             "QosDscp": "qos_dscp",
             "Queue": "queue",
             "QueueProfile": "queue_profile",
             "QueueProfileEntry": "queue_profile_entry",
+            "RadiusConfigAttribute": "radius_config_attribute",
+            "RadiusDynamicAuthorization": "radius_dynamic_authorization",
+            "RadiusDynamicAuthorizationClient": (
+                "radius_dynamic_authorization_client"
+            ),
+            "RadiusDynauthProxyClientGroup": "radius_dynauth_proxy_client_group",
+            "RadiusDynauthProxyProfile": "radius_dynauth_proxy_profile",
+            "RadiusDynauthProxyServer": "radius_dynauth_proxy_server",
+            "RadiusProxyClientGroup": "radius_proxy_client_group",
+            "RadiusProxyProfile": "radius_proxy_profile",
+            "RadiusServer": "radius_server",
+            "RouteMap": "route_map",
+            "RouteMapEntry": "route_map_entry",
+            "SFlow": "sflow",
+            "SFlowCollector": "sflow_collector",
+            "SnmpCommunity": "snmp_community",
+            "SnmpTrap": "snmp_trap",
+            "SnmpView": "snmp_view",
+            "SnmpViewEntry": "snmp_view_entry",
+            "Snmpv3User": "snmpv3_user",
+            "StaticIpBinding": "static_ip_binding",
+            "StaticMac": "static_mac",
+            "StaticNexthop": "static_nexthop",
+            "StaticRoute": "static_route",
+            "Stp": "stp",
+            "SyslogRemote": "syslog_remote",
+            "TacacsServer": "tacacs_server",
+            "TrafficInsight": "traffic_insight",
+            "TrafficInsightMonitor": "traffic_insight_monitor",
             "TunnelEndpoint": "tunnel_endpoint",
+            "UdpBcastForwarderServer": "udp_bcast_forwarder_server",
+            "User": "user",
+            "Vlan": "vlan",
             "Vni": "vni",
+            "Vrf": "vrf",
+            "VrfAddressFamily": "vrf_address_family",
+            "Vsx": "vsx",
         }
         if name not in module_names:
             raise ParameterError(
@@ -193,6 +280,8 @@ class API(ABC):
             )
         elif module == "Vsx":
             return self._create_vsx(module_class, session, **kwargs)
+        elif module == "Evpn":
+            return module_class(session, **kwargs)
         else:
             return module_class(session, index_id, **kwargs)
 
