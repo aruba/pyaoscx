@@ -1,7 +1,75 @@
-# Unreleased
+# 2.7.0
 
 ## Notable Changes
 
+**WARNING: TLS certificate validation is now enabled by default.** Sessions
+that connect to a switch with a self-signed certificate must pass
+`verify=False` (or the path of a CA bundle) explicitly.
+
+* `Session`, `Session.login()` and `Session.from_session()` accept a `verify`
+  parameter (`True` by default, or `False`, or a CA bundle path, like the
+  `requests` library). Logout, requests, and firmware and file uploads honor
+  the setting of the session. A TLS failure during login raises a
+  `LoginError` with a hint.
+* `Configuration.create_checkpoint()` no longer returns `False` when the
+  switch refuses a duplicate checkpoint: it raises
+  `DuplicateCheckpointError` (new, with the `identical_checkpoint` attribute
+  when the optional `find_identical` parameter is set) when an identical
+  checkpoint exists, or `CheckpointNameConflictError` (new) when the name is
+  already used by a checkpoint with different content. Added
+  `Configuration.list_checkpoints()`.
+* Added `Configuration.set_auto_checkpoint()` and
+  `Configuration.confirm_auto_checkpoint()` to arm and confirm the
+  auto-checkpoint (confirmed commit) timer (CLI `checkpoint auto <N>` and
+  `checkpoint auto confirm`).
+* Sessions can be opened with the REST version `latest`, which uses the
+  `/rest/latest/` endpoint and the newest REST API shipped with the library.
+* Added many resource classes, mostly required by the matching modules of the
+  Ansible collection:
+  * AAA: `Aaa`, `AaaAccountingAttributes`, `AaaServerGroup`,
+    `AaaServerGroupPrio`, `RadiusServer`, `TacacsServer`,
+    `RadiusConfigAttribute`
+  * RADIUS dynamic authorization and proxy:
+    `RadiusDynamicAuthorization`, `RadiusDynamicAuthorizationClient`,
+    `RadiusDynauthProxyClientGroup`, `RadiusDynauthProxyProfile`,
+    `RadiusDynauthProxyServer`, `RadiusProxyClientGroup`,
+    `RadiusProxyProfile`
+  * Port access: `PortAccessGbp`, `PortAccessAbp`, `PortAccessPolicy`,
+    `PortAccessCdpGroup`, `PortAccessLldpGroup` (and their entries),
+    `PortAccessVlanGroup`, `CaptivePortalProfile`,
+    `ClientProbeProfile`, `ClientProbeProfileEntry`
+  * Routing: `PrefixList`, `PrefixListEntry`, `RouteMap`, `RouteMapEntry`,
+    `BgpAspathFilter`, `BgpAspathFilterEntry`, `BgpCommunityFilter`,
+    `BgpCommunityFilterEntry`, `PbrActionList`, `PbrActionListEntry`
+  * EVPN: `Evpn`, `EvpnVlan`, `EvpnVlanAwareBundle`
+  * Monitoring: `Mirror`, `MirrorEndpoint`, `SFlow`, `SFlowCollector`,
+    `IpfixFlowRecord`, `IpfixFlowExporter`, `IpfixFlowMonitor`,
+    `TrafficInsight`, `TrafficInsightMonitor`, `IpslaSource`,
+    `IpslaResponder`, `IpslaTrackObject`, `SyslogRemote`
+  * SNMP: `SnmpCommunity`, `SnmpTrap`, `SnmpView`, `SnmpViewEntry`,
+    `Snmpv3User`
+  * Security: `MacsecPolicy`, `MkaPolicy`, `Keychain`, `KeychainKey`,
+    `Dhcpv4SnoopingGuardPolicy`, `Dhcpv6SnoopingGuardPolicy`,
+    `Ipv6DestinationGuardPolicy`, `StaticIpBinding`
+  * System: `User`, `Stp`, `NtpKey`, `NtpAssociation`, `AppRecognition`,
+    `UdpBcastForwarderServer`
+* `update()` of `Aaa`, `AaaAccountingAttributes`, `AaaServerGroup`,
+  `AaaServerGroupPrio`, `RadiusDynamicAuthorization`, `Evpn` and
+  `AppRecognition` now sends a PATCH instead of a PUT, so attributes the SDK
+  does not read are preserved (new `PyaoscxModule._patch_data()`).
+* Fixed `AppRecognition` `create()` and `get()` when the resource does not
+  exist.
+* Fixed the TCP flags of ACL entries (`AclEntry`): the capabilities
+  `classifier_ace_tcp_flg` and `classifier_ace_est` advertised by the
+  switches are now recognized, and a switch that does not advertise logging
+  for permit entries only produces a warning instead of dropping `log`.
+* Fixed `Ipv6.get_all()` (and so `Interface.get()`) failing when the switch
+  returns the interface itself for an interface without IPv6 address.
+* Fixed `DhcpRelay.get_all()` crashing on compound indexes, and
+  `delete_attrs` crashing on read-only properties.
+* Fixed `SnmpViewEntry.get_all()` with inline entry data, `Evpn` accepting a
+  positional index, and `TunnelEndpoint` `network_id`, now kept as a
+  multi-VNI map.
 * Added the `Class` (`pyaoscx.traffic_class`) and `ClassEntry`
   (`pyaoscx.class_entry`) classes to manage traffic classes and their entries
   (CLI `class ip|ipv6|mac|gbp-ip|gbp-ipv6|gbp-mac|abp-ip|abp-ipv6`,
@@ -90,19 +158,11 @@
   wrongly, the object was never registered in a `BgpRouter` without
   aggregate addresses, and `delete()` sent extra DELETE requests.
 
-# Unreleased
-
-## Notable Changes
-
 * Fixed `VrfAddressFamily.update()`: the PUT body now includes the required
   `address_family` key, so import/export route targets of an existing VRF
   address family can be updated.
 * Fixed duplicated entries in `Vrf.address_families`: a `VrfAddressFamily` is
   now registered exactly once in its parent VRF.
-
-# Unreleased
-
-## Notable Changes
 
 * Added REST API version modules for v10.13 and v10.16, enabling sessions and
   resources that require those API versions (for example, IPFIX, Traffic
